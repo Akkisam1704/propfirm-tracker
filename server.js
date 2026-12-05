@@ -57,7 +57,7 @@ app.get("/api/data", async (req, res) => {
     res.type("json").send(typeof r.data === "string" ? r.data : JSON.stringify(r.data));
   } catch (e) {
     console.error("Drive read failed:", e.message);
-    res.status(500).json({ error: "drive" });
+    res.status(500).json({ error: String(e.message || e).slice(0, 300) });
   }
 });
 
@@ -71,7 +71,7 @@ app.put("/api/data", async (req, res) => {
     res.json({ ok: true });
   } catch (e) {
     console.error("Drive write failed:", e.message);
-    res.status(500).json({ error: "drive" });
+    res.status(500).json({ error: String(e.message || e).slice(0, 300) });
   }
 });
 
