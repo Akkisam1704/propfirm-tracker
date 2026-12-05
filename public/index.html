@@ -139,7 +139,7 @@ td.r,th.r{text-align:right}
 <script>
 (function(){
 var KEY="propfirm-tracker-v1",S={entries:[],cur:"$"};
-function save(){fetch("/api/data",{method:"PUT",headers:{"Content-Type":"application/json"},body:JSON.stringify(S)}).then(function(r){if(!r.ok)throw 0}).catch(function(){var m=document.getElementById("msg");if(m)m.textContent="Could not save to Google Drive. Check the server settings on Render."})}
+function save(){fetch("/api/data",{method:"PUT",headers:{"Content-Type":"application/json"},body:JSON.stringify(S)}).then(function(r){if(r.ok)return;return r.json().then(function(j){throw new Error(j&&j.error||"HTTP "+r.status)},function(){throw new Error("HTTP "+r.status)})}).catch(function(e){var m=document.getElementById("msg");if(m)m.textContent="Could not save to Google Drive: "+(e&&e.message?e.message:"unknown error")})}
 var $=function(id){return document.getElementById(id)};
 function esc(s){return String(s).replace(/[&<>"]/g,function(c){return{"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]})}
 function money(n){var sign=n<0?"-":"";return sign+S.cur+Math.abs(n).toLocaleString(undefined,{minimumFractionDigits:2,maximumFractionDigits:2})}
@@ -346,7 +346,7 @@ function setTheme(t){document.documentElement.setAttribute("data-theme",t);$("th
 $("theme").onclick=function(){setTheme(document.documentElement.getAttribute("data-theme")==="dark"?"light":"dark")};
 setTheme(document.documentElement.getAttribute("data-theme"));
 render();
-fetch("/api/data").then(function(r){if(!r.ok)throw 0;return r.json()}).then(function(d){if(d&&d.entries){S=d;render()}}).catch(function(){$("msg").textContent="Could not load saved data from Google Drive. Check the server settings on Render."});
+fetch("/api/data").then(function(r){return r.json().then(function(j){if(!r.ok)throw new Error(j&&j.error||"HTTP "+r.status);return j},function(){throw new Error("HTTP "+r.status)})}).then(function(d){if(d&&d.entries){S=d;render()}}).catch(function(e){$("msg").textContent="Could not load saved data from Google Drive: "+(e&&e.message?e.message:"unknown error")});
 })();
 </script>
 </body>
