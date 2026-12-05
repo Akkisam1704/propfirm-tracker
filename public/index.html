@@ -227,6 +227,12 @@ function fill(id,i,opt){var s=$(id);s.innerHTML=(opt?'<option value="-1">None</o
 function iso(d){var x=new Date(d.getTime()+432e5);return x.getFullYear()+"-"+p2(x.getMonth()+1)+"-"+p2(x.getDate())}
 function ingest(all,name){
   all=all.filter(function(r){return r.some(function(c){return String(c).trim()!==""})});
+  var hi=0;
+  for(var q=0;q<Math.min(all.length,20);q++){
+    var ne=all[q].filter(function(c){return String(c).trim()!==""});
+    if(ne.length>=3&&!ne.some(function(c){return /^[\s$\u20B9\u20AC\u00A3-]*[\d.,]+\s*$/.test(String(c))})){hi=q;break}
+  }
+  all=all.slice(hi);
   if(all.length<2){$("msg").textContent="That file has no data rows. Check it has a header row and at least one transaction.";return}
   hdr=all[0].map(function(h){return String(h).trim()});rows=all.slice(1);
   var fi=guess(/firm|merchant|website|site|payee|vendor/i);
@@ -238,7 +244,9 @@ function ingest(all,name){
   fill("mNote",guess(/note|memo|remark|product|description|detail/i),1);
   fill("mStatus",guess(/status|state/i),1);
   fill("mId",guess(/order|transaction|^id$|txn|reference/i),1);
-  $("fixedFirm").value=name.replace(/\.[^.]+$/,"").replace(/[_-]+/g," ").replace(/\b(transactions?|orders?|export|history|statement|report|data)\b/ig,"").replace(/\s+/g," ").trim();
+  var nm=name.replace(/\.[^.]+$/,"").replace(/[_-]+/g," ").replace(/\b(transactions?|orders?|export|history|statement|report|data|account|spending|spend|analysis|payouts?|summary)\b/ig,"").replace(/\s+/g," ").trim(),low=nm.toLowerCase();
+  if(low)S.entries.some(function(e){var f=e.firm.toLowerCase();if(f===low||f.indexOf(low)===0||low.indexOf(f)===0){nm=e.firm;return true}});
+  $("fixedFirm").value=nm;
   var ai=+$("mAmt").value,neg=rows.some(function(x){var n=num(x[ai]);return n!==null&&n<0});
   $("mSign").value=neg?"neg":"pos";
   $("mapbox").hidden=false;
