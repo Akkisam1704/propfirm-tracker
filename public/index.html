@@ -44,6 +44,7 @@ td.r,th.r{text-align:right}
 .bar{height:6px;background:var(--line);border-radius:3px;min-width:80px}
 .bar i{display:block;height:100%;background:var(--spend);border-radius:3px}
 .del{padding:2px 8px;color:var(--mute)}
+.lg{display:inline-flex;align-items:center;gap:6px;margin-right:14px;font-size:13px;color:var(--mute)}.lg i{width:10px;height:10px;border-radius:2px;display:inline-block}
 .empty{color:var(--mute);padding:16px 0}
 .top{display:flex;justify-content:space-between;align-items:flex-start;gap:12px;flex-wrap:wrap}
 .top select{width:auto}
@@ -67,23 +68,45 @@ td.r,th.r{text-align:right}
     <div><div class="lbl">Payout vs spend</div><div class="big num" style="font-size:24px" id="ratio">0%</div></div>
   </section>
 
+  <section class="panel">
+    <div class="top" style="align-items:center"><h2>Monthly spending vs payouts</h2>
+      <select id="mfirm" aria-label="Choose firm for the monthly view"><option value="">All prop firms</option></select></div>
+    <div style="margin-bottom:8px"><span class="lg"><i style="background:var(--spend)"></i>Spent</span><span class="lg"><i style="background:var(--gain)"></i>Payouts</span></div>
+    <div class="wrap" id="chart"></div>
+    <div class="wrap" style="margin-top:12px"><table>
+      <thead><tr><th>Month</th><th class="r">Spent</th><th class="r">Payouts</th><th class="r">Net</th></tr></thead>
+      <tbody id="mtable"></tbody></table></div>
+    <h2 style="margin:22px 0 8px">Net by prop firm, month by month</h2>
+    <div class="wrap"><table id="matrix"></table></div>
+    <div id="undated" class="lbl" style="margin-top:8px"></div>
+  </section>
+
   <div class="grid">
+    <div>
     <section class="panel">
-      <h2>Import file</h2>
-      <label class="drop" id="drop" for="file">Choose an Excel or CSV file, or drop it here<input id="file" type="file" accept=".xlsx,.xls,.csv,.txt,text/csv"></label>
-      <div id="msg" class="lbl" style="margin-top:8px" role="status">Works with Excel (.xlsx) and CSV exports. Failed and cancelled orders are ignored automatically.</div>
+      <h2>Upload spending</h2>
+      <label class="drop" id="dropS" for="fileS">Choose a spending file (Excel or CSV), or drop it here<input id="fileS" type="file" accept=".xlsx,.xls,.csv,.txt,text/csv"></label>
+    </section>
+    <section class="panel">
+      <h2>Upload payouts</h2>
+      <label class="drop" id="dropP" for="fileP">Choose a payout file (Excel or CSV), or drop it here<input id="fileP" type="file" accept=".xlsx,.xls,.csv,.txt,text/csv"></label>
+    </section>
+    <section class="panel">
+      <h2 id="mtitle">Match columns</h2>
+      <div id="msg" class="lbl" role="status">Pick a spending or payout file above. Failed and cancelled orders are ignored automatically.</div>
       <div id="mapbox" hidden>
         <div class="row2"><div><label for="mDate">Date column</label><select id="mDate"></select></div><div><label for="mFirm">Firm column (optional)</label><select id="mFirm"></select></div></div>
-        <div class="row2"><div><label for="mAmt">Amount column</label><select id="mAmt"></select></div><div><label for="mSign">Amounts</label><select id="mSign"><option value="neg">Negative = spending</option><option value="pos">Positive = spending</option></select></div></div>
+        <div class="row2"><div><label for="mAmt">Amount column</label><select id="mAmt"></select></div><div id="signbox"><label for="mSign">Amounts</label><select id="mSign"><option value="neg">Negative = spending</option><option value="pos">Positive = spending</option></select></div></div>
         <div class="row2"><div><label for="mType">Type column (optional)</label><select id="mType"></select></div><div><label for="mNote">Note column (optional)</label><select id="mNote"></select></div></div>
         <div class="row2"><div><label for="mStatus">Status column (optional)</label><select id="mStatus"></select></div><div><label for="mId">Order ID column (optional)</label><select id="mId"></select></div></div>
         <label for="fixedFirm">Firm name</label><input id="fixedFirm" placeholder="Used for every row when there is no firm column">
         <label for="mMode">When importing</label>
-        <select id="mMode"><option value="add">Add to existing entries</option><option value="replace">Replace all entries</option></select>
+        <select id="mMode"><option value="add">Add to existing entries</option><option value="replace">Replace existing entries of this kind</option></select>
         <button class="primary" id="import" type="button">Import entries</button>
       </div>
       <button id="clear" type="button" style="margin-top:14px;width:100%">Clear all data</button>
     </section>
+    </div>
 
     <div>
       <section class="panel">
@@ -112,8 +135,51 @@ var $=function(id){return document.getElementById(id)};
 function esc(s){return String(s).replace(/[&<>"]/g,function(c){return{"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]})}
 function money(n){var sign=n<0?"-":"";return sign+S.cur+Math.abs(n).toLocaleString(undefined,{minimumFractionDigits:2,maximumFractionDigits:2})}
 function isPay(e){return e.type==="Payout"}
+
+var MN=["Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"];
+function mlabel(k){return MN[+k.slice(5,7)-1]+" "+k.slice(0,4)}
+function short(v){return S.cur+(v>=1000?(v/1000).toFixed(v>=10000?0:1)+"k":Math.round(v))}
+function cls(n){return n<0?"spend":n>0?"gain":""}
+function renderMonthly(){
+  var names={},m={},keys={},undated=0;
+  S.entries.forEach(function(e){names[e.firm]=1;var k=/^\d{4}-\d{2}/.test(e.date||"")?e.date.slice(0,7):null;
+    if(!k){undated++;return}
+    keys[k]=1;var o=m[k]||(m[k]={}),f=o[e.firm]||(o[e.firm]={s:0,p:0});
+    if(isPay(e))f.p+=e.amt;else f.s+=e.amt});
+  var fl=Object.keys(names).sort(),sel=$("mfirm"),cur=sel.value;
+  if(fl.indexOf(cur)<0)cur="";
+  sel.innerHTML='<option value="">All prop firms</option>'+fl.map(function(n){return'<option value="'+esc(n)+'">'+esc(n)+'</option>'}).join("");
+  sel.value=cur;
+  $("undated").textContent=undated?undated+" entries without a readable date are left out of this view.":"";
+  var ks=Object.keys(keys).sort();
+  if(!ks.length){$("chart").innerHTML='<div class="empty">Upload a spending or payout file to see monthly totals.</div>';$("mtable").innerHTML="";$("matrix").innerHTML="";return}
+  var list=[],y=+ks[0].slice(0,4),mo=+ks[0].slice(5,7),last=ks[ks.length-1];
+  for(;;){var k=y+"-"+p2(mo);list.push(k);if(k===last)break;mo++;if(mo>12){mo=1;y++}}
+  var data=list.map(function(k){var s=0,p=0,o=m[k]||{};Object.keys(o).forEach(function(n){if(cur&&n!==cur)return;s+=o[n].s;p+=o[n].p});return{k:k,s:s,p:p,n:p-s}});
+  var W=Math.max(560,list.length*72),H=250,pl=52,pb=30,pt=12,ph=H-pb-pt,max=1;
+  data.forEach(function(d){max=Math.max(max,d.s,d.p)});
+  var gw=(W-pl)/list.length,bw=Math.min(24,gw/3),svg='<svg role="img" aria-label="Monthly spending and payouts" viewBox="0 0 '+W+' '+H+'" width="'+W+'" height="'+H+'" style="display:block;max-width:none">';
+  for(var i=0;i<=4;i++){var v=max*i/4,yy=pt+ph-v/max*ph;svg+='<line x1="'+pl+'" x2="'+W+'" y1="'+yy+'" y2="'+yy+'" style="stroke:var(--line)"/><text x="'+(pl-6)+'" y="'+(yy+4)+'" text-anchor="end" font-size="11" style="fill:var(--mute)">'+short(v)+'</text>'}
+  data.forEach(function(d,i){var cx=pl+gw*i+gw/2,hs=d.s/max*ph,hp=d.p/max*ph;
+    svg+='<rect x="'+(cx-bw-1)+'" y="'+(pt+ph-hs)+'" width="'+bw+'" height="'+hs+'" rx="2" style="fill:var(--spend)"><title>'+mlabel(d.k)+' spent '+money(d.s)+'</title></rect>';
+    svg+='<rect x="'+(cx+1)+'" y="'+(pt+ph-hp)+'" width="'+bw+'" height="'+hp+'" rx="2" style="fill:var(--gain)"><title>'+mlabel(d.k)+' payouts '+money(d.p)+'</title></rect>';
+    svg+='<text x="'+cx+'" y="'+(H-10)+'" text-anchor="middle" font-size="11" style="fill:var(--mute)">'+MN[+d.k.slice(5,7)-1]+" "+d.k.slice(2,4)+'</text>'});
+  $("chart").innerHTML=svg+'</svg>';
+  var ts=0,tp=0;data.forEach(function(d){ts+=d.s;tp+=d.p});
+  $("mtable").innerHTML=data.slice().reverse().map(function(d){return'<tr><td>'+mlabel(d.k)+'</td><td class="r num">'+money(d.s)+'</td><td class="r num">'+money(d.p)+'</td><td class="r num '+cls(d.n)+'">'+money(d.n)+'</td></tr>'}).join("")
+    +'<tr><th>Total</th><th class="r num">'+money(ts)+'</th><th class="r num">'+money(tp)+'</th><th class="r num '+cls(tp-ts)+'">'+money(tp-ts)+'</th></tr>';
+  var tot={};
+  var head='<thead><tr><th>Month</th>'+fl.map(function(n){return'<th class="r">'+esc(n)+'</th>'}).join("")+'<th class="r">All firms</th></tr></thead>';
+  var body=list.slice().reverse().map(function(k){var o=m[k]||{},all=0;
+    var cells=fl.map(function(n){var f=o[n],v=f?f.p-f.s:0;all+=v;tot[n]=(tot[n]||0)+v;return'<td class="r num '+cls(v)+'">'+(f?money(v):"–")+'</td>'}).join("");
+    return'<tr><td>'+mlabel(k)+'</td>'+cells+'<td class="r num '+cls(all)+'"><b>'+money(all)+'</b></td></tr>'}).join("");
+  var gt=0;var foot='<tr><th>Total</th>'+fl.map(function(n){gt+=tot[n]||0;return'<th class="r num '+cls(tot[n]||0)+'">'+money(tot[n]||0)+'</th>'}).join("")+'<th class="r num '+cls(gt)+'">'+money(gt)+'</th></tr>';
+  $("matrix").innerHTML=head+'<tbody>'+body+foot+'</tbody>';
+}
+$("mfirm").onchange=renderMonthly;
 function render(){
   $("cur").value=S.cur;
+  renderMonthly();
   var spent=0,paid=0,firms={};
   S.entries.forEach(function(e){
     var f=firms[e.firm]||(firms[e.firm]={s:0,p:0});
@@ -136,7 +202,7 @@ function render(){
     return'<tr><td class="num">'+esc(e.date||"")+'</td><td>'+esc(e.firm)+'</td><td>'+esc(e.type)+'</td><td>'+esc(e.acct||"")+'</td><td class="r num '+(isPay(e)?"gain":"spend")+'">'+(isPay(e)?"+":"-")+money(e.amt).replace("-","")+'</td><td>'+esc(e.note||"")+'</td><td><button class="del" data-i="'+x.i+'" aria-label="Delete entry">Delete</button></td></tr>'}).join("")
     :'<tr><td colspan="7" class="empty">Nothing logged yet.</td></tr>';
 }
-var rows=[],hdr=[];
+var rows=[],hdr=[],kind="spend";
 function p2(s){return("0"+s).slice(-2)}
 function parseCSV(t){
   t=t.replace(/^\uFEFF/,"");
@@ -176,6 +242,8 @@ function ingest(all,name){
   var ai=+$("mAmt").value,neg=rows.some(function(x){var n=num(x[ai]);return n!==null&&n<0});
   $("mSign").value=neg?"neg":"pos";
   $("mapbox").hidden=false;
+  $("mtitle").textContent=kind==="payout"?"Match columns (payouts)":"Match columns (spending)";
+  $("signbox").hidden=kind==="payout";
   $("msg").textContent=rows.length+" rows found. Check the columns below, then import.";
 }
 function load(file){
@@ -189,15 +257,18 @@ function load(file){
     r.readAsArrayBuffer(file)
   }else{r.onload=function(){ingest(parseCSV(String(r.result)),file.name)};r.readAsText(file)}
 }
-$("file").onchange=function(){if(this.files[0])load(this.files[0]);this.value=""};
-var dz=$("drop");
-["dragenter","dragover"].forEach(function(n){dz.addEventListener(n,function(e){e.preventDefault();dz.classList.add("on")})});
-["dragleave","drop"].forEach(function(n){dz.addEventListener(n,function(e){e.preventDefault();dz.classList.remove("on")})});
-dz.addEventListener("drop",function(e){var f=e.dataTransfer&&e.dataTransfer.files[0];if(f)load(f)});
+function wire(fid,did,k){
+  $(fid).onchange=function(){if(this.files[0]){kind=k;load(this.files[0])}this.value=""};
+  var dz=$(did);
+  ["dragenter","dragover"].forEach(function(n){dz.addEventListener(n,function(e){e.preventDefault();dz.classList.add("on")})});
+  ["dragleave","drop"].forEach(function(n){dz.addEventListener(n,function(e){e.preventDefault();dz.classList.remove("on")})});
+  dz.addEventListener("drop",function(e){var f=e.dataTransfer&&e.dataTransfer.files[0];if(f){kind=k;load(f)}});
+}
+wire("fileS","dropS","spend");wire("fileP","dropP","payout");
 $("import").onclick=function(){
   var iD=+$("mDate").value,iF=+$("mFirm").value,iA=+$("mAmt").value,iT=+$("mType").value,iN=+$("mNote").value,iS=+$("mStatus").value,iI=+$("mId").value,negSpend=$("mSign").value==="neg",fixed=$("fixedFirm").value.trim();
   if(iF<0&&!fixed){$("msg").textContent="Enter a firm name, or choose the firm column.";return}
-  if($("mMode").value==="replace")S.entries=[];
+  if($("mMode").value==="replace")S.entries=S.entries.filter(function(e){return isPay(e)!==(kind==="payout")});
   var seen={},skipped=0,added=0,failed=0;
   function key(e){return[e.date,e.firm.toLowerCase(),e.type,e.amt,e.note].join("|")}
   S.entries.forEach(function(e){seen[key(e)]=1});
@@ -208,15 +279,18 @@ $("import").onclick=function(){
     if(n===null||n===0||!firm){skipped++;return}
     var note=iN>=0?(x[iN]||"").trim():"";
     if(iI>=0&&x[iI])note=(note?note+" ":"")+"(order "+String(x[iI]).trim()+")";
-    var pay,type;
-    if(iT>=0&&x[iT]){type=x[iT].trim();pay=/payout|withdraw|reward|profit|refund|credit/i.test(type)}
-    else{pay=negSpend?n>0:n<0;type=/reset/i.test(note)?"Reset":"Spend"}
-    if(pay)type="Payout";
+    var type;
+    if(kind==="payout"){type="Payout"}
+    else{
+      if(negSpend?n>0:n<0){skipped++;return}
+      type=iT>=0&&x[iT]?x[iT].trim():(/reset/i.test(note)?"Reset":"Spend");
+      if(type==="Payout")type="Spend";
+    }
     var e={firm:firm,type:type,amt:Math.abs(n),acct:"",date:dt(x[iD]),note:note};
     if(seen[key(e)]){skipped++;return}
     seen[key(e)]=1;S.entries.push(e);added++});
   save();render();$("mapbox").hidden=true;
-  $("msg").textContent="Imported "+added+" entries"+(failed?", ignored "+failed+" failed or cancelled orders":"")+(skipped?", skipped "+skipped+" duplicate or unreadable rows":"")+". Upload another file any time.";
+  $("msg").textContent="Imported "+added+(kind==="payout"?" payout":" spending")+" entries"+(failed?", ignored "+failed+" failed or cancelled orders":"")+(skipped?", skipped "+skipped+" duplicate or unreadable rows":"")+". Upload another file any time.";
 };
 var armed=false;
 $("clear").onclick=function(){
