@@ -46,6 +46,12 @@ td.r,th.r{text-align:right}
 .del{padding:2px 8px;color:var(--mute)}
 .lg{display:inline-flex;align-items:center;gap:6px;margin-right:14px;font-size:13px;color:var(--mute)}.lg i{width:10px;height:10px;border-radius:2px;display:inline-block}
 .arow{cursor:pointer}.arow:hover,.arow.on{background:var(--bg)}
+h2.tg{cursor:pointer;user-select:none}
+h2.tg::before{content:"\25BE";display:inline-block;width:1.1em;color:var(--mute)}
+.panel.collapsed h2.tg::before{content:"\25B8"}
+.panel.collapsed>*:not(.phead){display:none}
+.panel.collapsed h2{margin-bottom:0}
+h2.tg:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
 .empty{color:var(--mute);padding:16px 0}
 .top{display:flex;justify-content:space-between;align-items:flex-start;gap:12px;flex-wrap:wrap}
 .top select{width:auto}
@@ -59,7 +65,7 @@ td.r,th.r{text-align:right}
       <h1>Prop firm spend tracker</h1>
       <p class="sub">Upload a CSV of your transactions and the totals build themselves.</p>
     </div>
-    <div class="ctl"><div><label for="cur" style="margin:0 0 3px">Currency symbol</label><select id="cur"><option>$</option><option>₹</option><option>€</option><option>£</option></select></div><button id="theme" class="themebtn" type="button" aria-label="Toggle dark mode"></button></div>
+    <div class="ctl"><div><label for="cur" style="margin:0 0 3px">Currency symbol</label><select id="cur"><option>$</option><option>₹</option><option>€</option><option>£</option></select></div><button id="theme" class="themebtn" type="button" aria-label="Toggle dark mode"></button><button id="toggleAll" class="themebtn" type="button">Collapse all</button></div>
   </div>
 
   <section class="hero" aria-live="polite">
@@ -297,6 +303,7 @@ function ingest(all,name){
   var ai=+$("mAmt").value,neg=rows.some(function(x){var n=num(x[ai]);return n!==null&&n<0});
   $("mSign").value=neg?"neg":"pos";
   $("mapbox").hidden=false;
+  var mp=$("mtitle").closest(".panel");if(mp){mp.classList.remove("collapsed");updAll()}
   $("mtitle").textContent=kind==="payout"?"Match columns (payouts)":"Match columns (spending)";
   $("signbox").hidden=kind==="payout";
   $("msg").textContent=rows.length+" rows found. Check the columns below, then import.";
@@ -358,6 +365,24 @@ $("cur").onchange=function(){S.cur=$("cur").value;save();render()};
 function setTheme(t){document.documentElement.setAttribute("data-theme",t);$("theme").textContent=t==="dark"?"\u2600 Light mode":"\u263E Dark mode";try{localStorage.setItem("propfirm-theme",t)}catch(e){}}
 $("theme").onclick=function(){setTheme(document.documentElement.getAttribute("data-theme")==="dark"?"light":"dark")};
 setTheme(document.documentElement.getAttribute("data-theme"));
+
+var CK="propfirm-collapsed",panels=[].slice.call(document.querySelectorAll(".panel")),st=[];
+try{st=JSON.parse(localStorage.getItem(CK)||"[]")}catch(e){}
+function saveC(){try{localStorage.setItem(CK,JSON.stringify(panels.map(function(p,i){return p.classList.contains("collapsed")?i:-1}).filter(function(i){return i>=0})))}catch(e){}}
+function updAll(){var any=panels.some(function(p){return!p.classList.contains("collapsed")});$("toggleAll").textContent=any?"Collapse all":"Expand all"}
+function setAria(p){var h=p.querySelector("h2");if(h)h.setAttribute("aria-expanded",p.classList.contains("collapsed")?"false":"true")}
+panels.forEach(function(p,i){
+  var h=p.querySelector("h2");if(!h)return;
+  var head=h.parentElement!==p?h.parentElement:h;
+  head.classList.add("phead");h.classList.add("tg");h.setAttribute("role","button");h.tabIndex=0;
+  function tog(){p.classList.toggle("collapsed");setAria(p);saveC();updAll()}
+  h.onclick=tog;
+  h.onkeydown=function(e){if(e.key==="Enter"||e.key===" "){e.preventDefault();tog()}};
+  if(st.indexOf(i)>=0)p.classList.add("collapsed");
+  setAria(p);
+});
+$("toggleAll").onclick=function(){var c=panels.some(function(p){return!p.classList.contains("collapsed")});panels.forEach(function(p){p.classList.toggle("collapsed",c);setAria(p)});saveC();updAll()};
+updAll();
 render();
 fetch("/api/data").then(function(r){return r.json().then(function(j){if(!r.ok)throw new Error(j&&j.error||"HTTP "+r.status);return j},function(){throw new Error("HTTP "+r.status)})}).then(function(d){if(d&&d.entries){S=d;render()}}).catch(function(e){$("msg").textContent="Could not load saved data from Google Drive: "+(e&&e.message?e.message:"unknown error")});
 })();
