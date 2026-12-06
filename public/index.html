@@ -113,7 +113,7 @@ td.r,th.r{text-align:right}
       <section class="panel">
         <h2>By firm</h2>
         <div class="wrap"><table>
-          <thead><tr><th>Firm</th><th class="r">Spent</th><th class="r">Payouts</th><th class="r">Net</th><th>Share of spend</th></tr></thead>
+          <thead><tr><th>Firm</th><th class="r">Spent</th><th class="r">Payouts</th><th class="r">Net</th><th>Share of spend</th><th></th></tr></thead>
           <tbody id="byfirm"></tbody>
         </table></div>
       </section>
@@ -210,7 +210,20 @@ function renderAccts(){
 function pickAcct(ev){var r=ev.target.closest("tr[data-a]");if(!r)return;var k=r.getAttribute("data-a");aSel=aSel===k?"":k;render()}
 $("atable").onclick=pickAcct;
 $("atable").onkeydown=function(ev){if(ev.key==="Enter"||ev.key===" "){ev.preventDefault();pickAcct(ev)}};
+var armedF=null,armedT=null;
+$("byfirm").onclick=function(ev){
+  var b=ev.target.closest(".delfirm");if(!b)return;
+  var f=b.getAttribute("data-firm");
+  if(armedF!==f){
+    var n=S.entries.filter(function(e){return e.firm===f}).length;
+    armedF=f;b.textContent="Click again to delete "+n+" entries";
+    clearTimeout(armedT);armedT=setTimeout(function(){render()},4000);return}
+  clearTimeout(armedT);armedF=null;
+  S.entries=S.entries.filter(function(e){return e.firm!==f});
+  save();render();$("msg").textContent="Deleted all entries for "+f+".";
+};
 function render(){
+  armedF=null;
   $("cur").value=S.cur;
   renderMonthly();
   renderAccts();
@@ -228,8 +241,8 @@ function render(){
   var cur=$("filter").value;
   $("filter").innerHTML='<option value="">All firms</option>'+names.map(function(n){return'<option'+(n===cur?' selected':'')+' value="'+esc(n)+'">'+esc(n)+'</option>'}).join("");
   $("byfirm").innerHTML=names.length?names.map(function(n){var f=firms[n],d=f.p-f.s,w=spent?f.s/spent*100:0;
-    return'<tr><td>'+esc(n)+'</td><td class="r num">'+money(f.s)+'</td><td class="r num">'+money(f.p)+'</td><td class="r num '+(d<0?"spend":"gain")+'">'+money(d)+'</td><td><div class="bar"><i style="width:'+w.toFixed(1)+'%"></i></div></td></tr>'}).join("")
-    :'<tr><td colspan="5" class="empty">No firms yet. Add your first entry to see totals here.</td></tr>';
+    return'<tr><td>'+esc(n)+'</td><td class="r num">'+money(f.s)+'</td><td class="r num">'+money(f.p)+'</td><td class="r num '+(d<0?"spend":"gain")+'">'+money(d)+'</td><td><div class="bar"><i style="width:'+w.toFixed(1)+'%"></i></div></td><td><button class="del delfirm" data-firm="'+esc(n)+'">Delete firm</button></td></tr>'}).join("")
+    :'<tr><td colspan="6" class="empty">No firms yet. Add your first entry to see totals here.</td></tr>';
   var flt=$("filter").value;
   var list=S.entries.map(function(e,i){return{e:e,i:i}}).filter(function(x){return(!flt||x.e.firm===flt)&&(!aSel||(!isPay(x.e)&&acctOf(x.e)===aSel))}).sort(function(a,b){return(b.e.date||"").localeCompare(a.e.date||"")});
   $("log").innerHTML=list.length?list.map(function(x){var e=x.e;
