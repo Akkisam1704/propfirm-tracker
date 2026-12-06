@@ -106,6 +106,7 @@ h2.tg:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
         <div class="row2"><div><label for="mAmt">Amount column</label><select id="mAmt"></select></div><div id="signbox"><label for="mSign">Amounts</label><select id="mSign"><option value="neg">Negative = spending</option><option value="pos">Positive = spending</option></select></div></div>
         <div class="row2"><div><label for="mType">Type column (optional)</label><select id="mType"></select></div><div><label for="mNote">Note column (optional)</label><select id="mNote"></select></div></div>
         <div class="row2"><div><label for="mStatus">Status column (optional)</label><select id="mStatus"></select></div><div><label for="mId">Order ID column (optional)</label><select id="mId"></select></div></div>
+        <label for="mAcct">Group spending by (optional)</label><select id="mAcct"></select>
         <label for="fixedFirm">Firm name</label><input id="fixedFirm" placeholder="Used for every row when there is no firm column">
         <label for="mMode">When importing</label>
         <select id="mMode"><option value="add">Add to existing entries</option><option value="replace">Replace existing entries of this kind</option></select>
@@ -195,10 +196,13 @@ $("mfirm").onchange=renderMonthly;
 
 var aSel="";
 function isReset(e){return e.type==="Reset"||/\breset\b/i.test(e.note||"")}
-function acctOf(e){
-  var t=(e.acct||e.note||"").replace(/\(order[^)]*\)/ig,"").replace(/\b(TDV\/NT|NT_TDV|TDV_NT|NT\/TDV|TDV|NT)\b/g,"").replace(/\breset\b/ig,"").replace(/(\d)k\b/g,"$1K").replace(/\s+/g," ").trim();
-  return t||"Other";
+function cleanType(t){
+  t=String(t||"").replace(/\(order[^)]*\)/ig,"");
+  t=t.split(/\s+/).filter(function(w){return!/^[A-Z]{2,}([\/_][A-Z]{2,})+$/.test(w)}).join(" ");
+  if(!/\s[\u2014\u2013-]\s/.test(t))t=t.replace(/\b(reset|standard|retake|renewal)\b/ig,"");
+  return t.replace(/(\d)k\b/g,"$1K").replace(/\s+/g," ").trim();
 }
+function acctOf(e){return cleanType(e.acct||e.note)||"Other"}
 function renderAccts(){
   var flt=$("filter").value,g={},tb=0,tr=0,ts=0;
   S.entries.forEach(function(e){if(isPay(e)||(flt&&e.firm!==flt))return;
@@ -289,13 +293,15 @@ function ingest(all,name){
   if(all.length<2){$("msg").textContent="That file has no data rows. Check it has a header row and at least one transaction.";return}
   hdr=all[0].map(function(h){return String(h).trim()});rows=all.slice(1);
   var fi=guess(/firm|merchant|website|site|payee|vendor/i);
-  if(fi<0&&guess(/product/i)<0)fi=guess(/description|name|detail/i);
+  if(fi>=0){var seenv={};rows.forEach(function(x){seenv[x[fi]]=1});if(Object.keys(seenv).length>Math.max(5,rows.length*0.3))fi=-1}
   fill("mDate",guess(/date|time|posted/i));
   fill("mFirm",fi,1);
   fill("mAmt",guess(/amount|debit|value|price|cost|total/i));
   fill("mType",guess(/^type$|category|kind/i),1);
   fill("mNote",guess(/note|memo|remark|product|description|detail/i),1);
   fill("mStatus",guess(/status|state/i),1);
+  var gi=guess(/(account|purchase)\b.*\btype|plan|tier/i);if(gi<0)gi=guess(/product|item|package/i);
+  fill("mAcct",gi,1);
   fill("mId",guess(/order|transaction|^id$|txn|reference/i),1);
   var nm=name.replace(/\.[^.]+$/,"").replace(/[_-]+/g," ").replace(/\b(transactions?|orders?|export|history|statement|report|data|account|spending|spend|analysis|payouts?|summary)\b/ig,"").replace(/\s+/g," ").trim(),low=nm.toLowerCase();
   if(low)S.entries.some(function(e){var f=e.firm.toLowerCase();if(f===low||f.indexOf(low)===0||low.indexOf(f)===0){nm=e.firm;return true}});
@@ -328,7 +334,7 @@ function wire(fid,did,k){
 }
 wire("fileS","dropS","spend");wire("fileP","dropP","payout");
 $("import").onclick=function(){
-  var iD=+$("mDate").value,iF=+$("mFirm").value,iA=+$("mAmt").value,iT=+$("mType").value,iN=+$("mNote").value,iS=+$("mStatus").value,iI=+$("mId").value,negSpend=$("mSign").value==="neg",fixed=$("fixedFirm").value.trim();
+  var iD=+$("mDate").value,iF=+$("mFirm").value,iA=+$("mAmt").value,iT=+$("mType").value,iN=+$("mNote").value,iS=+$("mStatus").value,iI=+$("mId").value,iG=+$("mAcct").value,negSpend=$("mSign").value==="neg",fixed=$("fixedFirm").value.trim();
   if(iF<0&&!fixed){$("msg").textContent="Enter a firm name, or choose the firm column.";return}
   if($("mMode").value==="replace")S.entries=S.entries.filter(function(e){return isPay(e)!==(kind==="payout")});
   var seen={},skipped=0,added=0,failed=0;
@@ -341,14 +347,14 @@ $("import").onclick=function(){
     if(n===null||n===0||!firm){skipped++;return}
     var note=iN>=0?(x[iN]||"").trim():"";
     if(iI>=0&&x[iI])note=(note?note+" ":"")+"(order "+String(x[iI]).trim()+")";
-    var type;
+    var rawG=iG>=0?String(x[iG]||"").trim():"",type;
     if(kind==="payout"){type="Payout"}
     else{
       if(negSpend?n>0:n<0){skipped++;return}
-      type=iT>=0&&x[iT]?x[iT].trim():(/reset/i.test(note)?"Reset":"Spend");
+      type=iT>=0&&x[iT]?x[iT].trim():(/reset/i.test(note+" "+rawG)?"Reset":"Spend");
       if(type==="Payout")type="Spend";
     }
-    var e={firm:firm,type:type,amt:Math.abs(n),acct:"",date:dt(x[iD]),note:note};
+    var e={firm:firm,type:type,amt:Math.abs(n),acct:(kind==="payout"||!rawG?"":cleanType(rawG)),date:dt(x[iD]),note:note};
     if(seen[key(e)]){skipped++;return}
     seen[key(e)]=1;S.entries.push(e);added++});
   save();render();$("mapbox").hidden=true;
